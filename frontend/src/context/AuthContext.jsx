@@ -5,6 +5,12 @@ const AuthContext = createContext();
 
 export const useAuth = () => useContext(AuthContext);
 
+// تحديد رابط API - تأكد من عدم وجود شرطة مائلة في النهاية
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
+const API_URL = `${API_BASE_URL}/api`;
+
+console.log("API_URL:", API_URL); // للتحقق من الرابط
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(sessionStorage.getItem("token"));
@@ -20,7 +26,8 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     try {
-      const res = await axios.post("/api/login", { email, password });
+      console.log("Calling API:", `${API_URL}/login`);
+      const res = await axios.post(`${API_URL}/login`, { email, password });
       const { token, user } = res.data;
       sessionStorage.setItem("token", token);
       sessionStorage.setItem("user", JSON.stringify(user));
@@ -28,6 +35,7 @@ export const AuthProvider = ({ children }) => {
       setUser(user);
       return { success: true };
     } catch (err) {
+      console.error("Login error:", err);
       return {
         success: false,
         error: err.response?.data?.message || "Login failed",
@@ -37,7 +45,8 @@ export const AuthProvider = ({ children }) => {
 
   const register = async (username, email, password) => {
     try {
-      const res = await axios.post("/api/register", {
+      console.log("Calling API:", `${API_URL}/register`);
+      const res = await axios.post(`${API_URL}/register`, {
         username,
         email,
         password,
@@ -49,6 +58,7 @@ export const AuthProvider = ({ children }) => {
       setUser(user);
       return { success: true };
     } catch (err) {
+      console.error("Register error:", err);
       return {
         success: false,
         error: err.response?.data?.message || "Registration failed",

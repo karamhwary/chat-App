@@ -12,22 +12,50 @@ require("dotenv").config();
 
 const app = express();
 const server = http.createServer(app);
+
+// ============ إعداد CORS ============
+const allowedOrigins = [
+  "https://glittering-croissant-0a9fe9.netlify.app", // رابط Frontend الحالي
+  "http://localhost:3000", // React local
+  "http://localhost:5173", // Vite local
+  "http://localhost:5000", // Backend local
+];
+
+app.use(
+  cors({
+    origin: function (origin, callback) {
+      // السماح للطلبات من نفس الخادم (بدون origin)
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.indexOf(origin) === -1) {
+        console.log("Blocked origin:", origin);
+        const msg = "CORS policy does not allow access from this origin.";
+        return callback(new Error(msg), false);
+      }
+      return callback(null, true);
+    },
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-auth-token"],
+    credentials: true,
+  }),
+);
+
+// ============ Socket.io مع CORS ============
 const io = socketIo(server, {
   cors: {
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: allowedOrigins,
     methods: ["GET", "POST"],
     credentials: true,
   },
 });
 
-const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET;
+const PORT = process.env.PORT || 8080;
+const JWT_SECRET = process.env.JWT_SECRET || "my_super_secret_key_change_this";
 
-// Cloudinary config
+// Cloudinary config (اختياري للصور)
 cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME || "",
+  api_key: process.env.CLOUDINARY_API_KEY || "",
+  api_secret: process.env.CLOUDINARY_API_SECRET || "",
 });
 
 // PostgreSQL connection
@@ -37,15 +65,9 @@ const pool = new Pool({
 });
 
 // Middleware
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
-    credentials: true,
-  }),
-);
 app.use(express.json());
 
-// Create tables
+// ============ إنشاء الجداول ============
 (async () => {
   try {
     await pool.query(`
@@ -82,14 +104,14 @@ app.use(express.json());
         `INSERT INTO users (username, email, password, "isAdmin") VALUES ($1, $2, $3, $4)`,
         ["admin", "admin@chat.com", hash, 1],
       );
-      console.log("✅ Admin user created");
+      console.log("✅ Admin user created (admin@chat.com / admin123)");
     }
   } catch (err) {
     console.error("Database error:", err);
   }
 })();
 
-// Multer setup for memory storage (to upload to Cloudinary)
+// ============ Multer for image upload ============
 const storage = multer.memoryStorage();
 const upload = multer({
   storage,
@@ -103,28 +125,31 @@ const upload = multer({
   },
 });
 
-// Active users
+// ============ Active users ============
 const activeUsers = new Map();
 
 // ============ API Routes ============
 
-// Upload image to Cloudinary
+// Upload image
 app.post("/api/upload", upload.single("image"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
-    // Convert buffer to base64
-    const b64 = Buffer.from(req.file.buffer).toString("base64");
-    const dataURI = "data:" + req.file.mimetype + ";base64," + b64;
+    // If Cloudinary is configured
+    if (process.env.CLOUDINARY_CLOUD_NAME) {
+      const b64 = Buffer.from(req.file.buffer).toString("base64");
+      const dataURI = "data:" + req.file.mimetype + ";base64," + b64;
+      const result = await cloudinary.uploader.upload(dataURI, {
+        folder: "chat-app",
+        transformation: [{ width: 500, height: 500, crop: "limit" }],
+      });
+      return res.json({ imageUrl: result.secure_url });
+    }
 
-    const result = await cloudinary.uploader.upload(dataURI, {
-      folder: "chat-app",
-      transformation: [{ width: 500, height: 500, crop: "limit" }],
-    });
-
-    res.json({ imageUrl: result.secure_url });
+    // Fallback: return placeholder (no image storage)
+    res.json({ imageUrl: null });
   } catch (err) {
     console.error("Upload error:", err);
     res.status(500).json({ error: err.message });
@@ -156,6 +181,7 @@ app.post("/api/register", async (req, res) => {
     const token = jwt.sign({ id: result.rows[0].id, username }, JWT_SECRET);
     res.json({ token, user: result.rows[0] });
   } catch (err) {
+    console.error("Register error:", err);
     res.status(500).json({ message: err.message });
   }
 });
@@ -193,8 +219,14 @@ app.post("/api/login", async (req, res) => {
       },
     });
   } catch (err) {
+    console.error("Login error:", err);
     res.status(500).json({ message: err.message });
   }
+});
+
+// Health check
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
 // ============ Socket.io ============
@@ -296,6 +328,8 @@ io.on("connection", (socket) => {
   });
 });
 
+// Start server
 server.listen(PORT, () => {
   console.log(`🚀 Backend running on http://localhost:${PORT}`);
+  console.log(`📡 Socket.io ready`);
 });

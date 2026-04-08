@@ -3,6 +3,9 @@ import { useAuth } from "../context/AuthContext.jsx";
 import io from "socket.io-client";
 import axios from "axios";
 
+// رابط Socket.io
+const SOCKET_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
+
 function Chat() {
   const { user, logout } = useAuth();
   const [messages, setMessages] = useState([]);
@@ -13,8 +16,8 @@ function Chat() {
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    const newSocket = io();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    console.log("Connecting to Socket.io at:", SOCKET_URL);
+    const newSocket = io(SOCKET_URL);
     setSocket(newSocket);
 
     newSocket.on("connect", () => {
@@ -40,10 +43,7 @@ function Chat() {
     };
   }, [user.username]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
+  // إرسال رسالة
   const sendMessage = async () => {
     if (!inputText.trim() && !selectedImage) return;
 
@@ -54,7 +54,7 @@ function Chat() {
       formData.append("image", selectedImage);
 
       try {
-        const res = await axios.post("/api/upload", formData);
+        const res = await axios.post(`${SOCKET_URL}/api/upload`, formData);
         imageUrl = res.data.imageUrl;
         setSelectedImage(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -69,6 +69,8 @@ function Chat() {
     setInputText("");
   };
 
+  // ... باقي الكود كما هو (useEffect للتمرير، حذف الرسائل، etc.)
+
   const deleteMessage = (messageId) => {
     if (window.confirm("Delete this message?")) {
       socket.emit("deleteMessage", messageId);
@@ -79,6 +81,7 @@ function Chat() {
 
   return (
     <div className="h-screen bg-gray-100 flex flex-col">
+      {/* Header */}
       <div className="bg-green-700 text-white px-6 py-4 flex justify-between items-center shadow-lg">
         <h1 className="text-xl font-bold">💬 Chat Room</h1>
         <div className="flex items-center gap-4">
@@ -94,6 +97,7 @@ function Chat() {
         </div>
       </div>
 
+      {/* Messages */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {messages.map((msg) => (
           <div
@@ -142,6 +146,7 @@ function Chat() {
         <div ref={messagesEndRef} />
       </div>
 
+      {/* Input */}
       <div className="bg-white border-t border-gray-300 p-4 flex gap-2">
         <input
           type="text"
@@ -170,6 +175,7 @@ function Chat() {
         </button>
       </div>
 
+      {/* Image preview */}
       {selectedImage && (
         <div className="fixed bottom-24 left-4 bg-white p-2 rounded-lg shadow-lg border">
           <img
